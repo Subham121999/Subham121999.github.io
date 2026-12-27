@@ -1,36 +1,37 @@
 # Hollow Purple • Mugen Studio
 
-[Open Hollow Purple](https://subham121999.github.io/hollow-purple/)
+[Open the camera studio](https://subham121999.github.io/hollow-purple/)
 
-A fingertip-controlled camera effect with a built-in gesture tutorial and video recorder. Everything runs in the browser.
+Cast a fingertip effect, aim a purple shot and record a video in your browser. Use **Play demo** to try a complete take without camera access, or **Tutorial** for a six-step walkthrough.
 
-## Your first take
+## Make your first reel
 
-1. Open the site in Chrome or Safari over HTTPS. Use a phone upright for a vertical clip. Put your phone on a steady surface and light your hand from the front.
-2. Choose **Start camera** and allow camera access. On the first run, let the hand tracker finish loading.
-3. Show one hand with the wrist in frame. Raise just your index finger for blue. Raise your middle finger too. Keep the two fingers in a V. Blue stays on the index finger and red follows the middle finger.
-4. Bring those two fingertips together and hold for about a second. The orbs spiral together into purple. Flick the joined fingers up to launch it, or keep holding for an automatic release. Spread your fingers again to reset.
-5. Tap **Record** before you perform. Tap **Stop** to preview your take, then **Download** to keep it. Recordings include the effect without the interface. Each take stops after two minutes. Clips are temporary until downloaded. Microphone capture is optional.
-
-Try the tutorial to see the motion without giving the site camera access. If the camera prompt is blocked inside another app, open the link directly in your browser and allow camera access in site settings.
+1. Open the studio directly in Chrome or Safari. Hold the phone upright and choose **9:16**. Prop it up and light your hand from the front.
+2. Tap the speaker to preview **Japanese**, **English**, **Hindi** or **Effects only**. Japanese is the default. Leave the microphone off unless you want your own voice or room sound.
+3. Tap **Start camera**, allow access and wait for hand tracking to load. Keep one hand and its wrist visible. Tap **Record** and wait for the countdown.
+4. Raise just your index finger for blue. Raise your middle finger next to it for red. Keep a clear V between the two fingers, with the other fingers curled.
+5. Bring your fingertips together and hold for about a second. The two colours become one purple orb. Keep the fingers together and point them across the frame toward your target.
+6. Flick your joined fingers along that line to launch, or keep pointing for automatic release about 2.5 seconds after contact. Spread the fingers again to reset.
+7. Tap **Stop** to preview the result. Use **Download** or the share button when available. Each take stops after two minutes. Download anything you want to keep before closing or refreshing this tab.
 
 ## Controls and troubleshooting
 
-- **Play demo** animates the gestures with the same energy renderer as the camera. The opening picture is artwork. It never appears in live recordings.
-- Use the framing button to choose vertical 9:16, wide 16:9 or square 1:1. The automatic setting chooses vertical on small screens. Use the microphone toggle before starting a take if you want to record sound.
-- In **Settings**, choose a countdown, mirrored selfie view, gesture hints, reduced flashes and recording resolution. Standard quality is a good starting point for older phones.
-- **My clips** reopens your takes in the same tab. Download saves MP4 or WebM depending on browser support. Keep the tab in front while recording. Switching away releases the camera and finishes your take.
-- If the red light is missing, turn your palm toward the lens and leave a clear gap between the index and middle fingertips. Keep your ring and little fingers curled. A browser without graphics acceleration may take longer to see a new pose. Move slowly and hold each sign steady.
+- **Sound and voice** controls the levels of the charge, voice and blast together. These are mixed into recordings independently of microphone access. Use **Choose clip** to trim your own local line. MP3 and WAV are good choices. Some browsers also decode MP4 and WebM audio. Custom clips stay in this tab.
+- **Settings** includes the timer, front camera mirror, hints, reduced flashes, 720p and 1080p, and 30 or 60 fps targets. Start with 720p at 30 fps. Set 60 fps on a faster device in good light. The actual frame rate depends on camera, processor, encoder and browser support.
+- **My clips** stores takes in memory. The camera, effect and chosen audio are recorded together. Buttons, counters and tutorial hints stay out of the export. MP4 is preferred when supported, with WebM as a fallback. Keep the tab in front while recording. Leaving the page releases the camera and ends the take.
+- If the red orb disappears, turn your palm toward the camera and widen the V. If the shot points the wrong way, keep the fingers parallel, visible from knuckle to tip, and aim across the screen. A finger pointing straight into the lens has no clear direction in the image.
+- If camera permission is blocked inside another app, open the HTTPS link in your browser and allow the camera in site settings.
 
-## Hosting
+## How it works
 
-Serve this directory as static files. On GitHub Pages, use the main branch and the root folder. If these files are under `hollow-purple/`, open that path on the published site.
+[MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) measures one hand. The app checks finger extension, alignment and separation relative to palm size. It filters positions and measures the pointing direction in the same cropped and mirrored coordinates used for the recording. A launch freezes that direction. The next cast is locked until the fingers separate.
 
-For development, run `python3 -m http.server 8000` in the folder containing index.html and visit http://localhost:8000 on the same computer. Opening the file directly or connecting to a plain HTTP address from another device can prevent camera access.
+Where supported, the detector runs in a worker. On slower devices, a small image patch at each fingertip helps follow motion between detections. A browser without WebGL uses [Human 3.3.6](https://github.com/vladmandic/human), converted [MediaPipe hand models](https://github.com/vladmandic/human-models) and TensorFlow.js WASM 4.22.0. The primary model uses MediaPipe Tasks Vision 0.10.32. Runtime files, weights and fonts are served from this site. Third-party license files are in the corresponding directories.
 
-## Technology and privacy
+Canvas renders the camera and effects. Web Audio combines the sound effects, selected dub and optional microphone into one track. MediaRecorder captures completed frames. The app has no analytics, recording server or upload endpoint. Its built-in audio includes edited excerpts from supplied reference clips and original sound effects. The opening image is preview artwork.
 
-[MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) detects hand landmarks. Canvas draws the camera and effects together, and MediaRecorder captures the result in a format supported by your browser. The app does not upload video, audio, or hand coordinates. The tracker downloads its runtime and model when needed. The app includes no analytics or recording server.
+## Run locally
 
+Serve the folder containing index.html with `python3 -m http.server 8000` and visit http://localhost:8000 on the same computer. Camera access on a different device requires HTTPS. GitHub Pages serves the public app at `/hollow-purple/`.
 
-The primary detector uses MediaPipe Tasks Vision 0.10.32. Browsers without WebGL use [Human 3.3.6](https://github.com/vladmandic/human), the converted [MediaPipe hand models](https://github.com/vladmandic/human-models) and TensorFlow.js WASM 4.22.0. Only hand detection is enabled. Runtime files, model weights and fonts are served from this site. Third-party license files are in the corresponding asset directories.
+Run `node --test tests/*.mjs` with a recent Node.js release for gesture, aiming, motion and audio regression tests.

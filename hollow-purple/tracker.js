@@ -45,7 +45,7 @@ async function create(path,model){
     let detector;
     try{
       detector=await HandLandmarker.createFromOptions(files,{...params,baseOptions:{modelAssetBuffer:modelAssetBuffer.slice(),delegate}});
-      const probe=document.createElement('canvas');
+      const probe=typeof document==='undefined'?new OffscreenCanvas(128,128):document.createElement('canvas');
       probe.width=probe.height=128;
       probe.getContext('2d').fillRect(0,0,128,128);
       detector.detectForVideo(probe,0);
@@ -56,11 +56,51 @@ async function create(path,model){
     }
   }
 }
+export const createVision=()=>create(local,local+'hand_landmarker.task');
+
+async function onDevice(){
+  try{return await createVision()}catch{return softwareTracker()}
+}
+// Only one frame is ever in flight. If the worker loses its graphics context,
+// retry the current frame on the regular detector instead of breaking a take.
+async function backgroundTracker(){
+  const worker=new Worker(new URL('./vision-worker.js',import.meta.url));
+  let fallback=null;
+  const submit=(bitmap,stamp)=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Hand detector timeout')),bitmap?2800:30000);
+    worker.onmessage=({data})=>{
+      clearTimeout(timer);
+      data.error?reject(new Error(data.error)):resolve(data);
+    };
+    worker.onerror=event=>{event.preventDefault();clearTimeout(timer);reject(new Error(event.message))};
+    try{worker.postMessage({bitmap,stamp},bitmap?[bitmap]:[])}
+    catch(e){bitmap?.close();clearTimeout(timer);reject(e)}
+  });
+  try{await submit(null,0)}
+  catch(e){worker.terminate();throw e}
+  return {
+    get software(){return !!fallback?.software},
+    async detectForVideo(frame,stamp){
+      if(!fallback){
+        try{return await submit(await createImageBitmap(frame),stamp)}
+        catch{
+          worker.terminate();
+          fallback=await onDevice();
+        }
+      }
+      return fallback.detectForVideo(frame,stamp);
+    },
+    close(){worker.terminate();fallback?.close()}
+  };
+}
+
 export async function loadTracker(){
   const probe=document.createElement('canvas');
   const gl=probe.getContext('webgl2')||probe.getContext('webgl');
   if(!gl)return softwareTracker();
   gl.getExtension('WEBGL_lose_context')?.loseContext();
-  try{return await create(local,local+'hand_landmarker.task')}
-  catch{return softwareTracker()}
+  if(window.Worker&&window.OffscreenCanvas&&window.createImageBitmap){
+    try{return await backgroundTracker()}catch{/* Worker GL unavailable on this device. */}
+  }
+  return onDevice();
 }

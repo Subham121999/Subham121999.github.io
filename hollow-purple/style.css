@@ -175,3 +175,16 @@ select{border:1px solid #343440;padding:10px 30px 10px 12px;appearance:none;bord
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.recording .status b{animation:none}}
 /* Some mobile browsers throttle a display:none camera stream to one frame a second. */
 #webcam{position:absolute;top:32px;left:32px;width:4px;height:4px;opacity:.001;pointer-events:none}
+#soundBtn{padding:0;margin-left:auto}
+#expand{margin-left:0}
+#soundPanel .setting{margin:12px 0}
+#soundPanel .voiceBlock{border-top:1px solid var(--stroke);padding-top:8px}
+#soundPanel .info{margin:9px 0;overflow-wrap:anywhere}
+#soundPanel .actions{margin-top:16px}
+#voiceName{color:var(--lav)}
+.removeVoice{color:#ff99ad;padding:8px 0;font-size:.875rem}
+#settings{scrollbar-width:thin}
+@media(max-width:390px){.top{gap:6px}.timer,.status{padding:0 9px;font-size:.75rem}.hud .glass.iconOnly{width:37px;min-width:37px}}
+#soundPanel .voiceOption{border-top:0;min-height:42px}
+#voiceName{min-height:1.5em}
+#soundPanel .actions .btn{flex:1}
