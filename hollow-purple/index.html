@@ -9,8 +9,8 @@
   <link rel="icon" href="./assets/mugen.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./style.css?v=2">
-  <script type="module" src="./app.js?v=2"></script>
+  <link rel="stylesheet" href="./style.css?v=3">
+  <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
   <header>
@@ -37,6 +37,10 @@
             <img id="poster" src="./assets/preview.webp" alt="A glowing purple sphere held above two fingertips over a night skyline" fetchpriority="high">
             <canvas id="embers" aria-hidden="true"></canvas>
             <div class="shade"></div>
+            <svg id="aim" aria-hidden="true" hidden preserveAspectRatio="none">
+              <path id="aimLine" fill="none" stroke="white" stroke-dasharray="3 6" stroke-width="1.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+              <path id="arrow" fill="none" stroke="#f5dcff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+            </svg>
           </div>
           <div class="hud top">
             <span id="status" class="status" role="status"><b></b><span id="mode">Preview</span></span>
@@ -44,9 +48,10 @@
             <button id="soundBtn" aria-label="Sound and voice" title="Sound and voice" class="glass iconOnly"><i data-icon="volume"></i></button>
             <button id="expand" aria-label="Full screen" title="Full screen" class="glass iconOnly"><i data-icon="expand"></i></button>
           </div>
+          <div id="stats" hidden></div>
           <div class="hud bottom">
             <button class="glass play" id="demo"><i data-icon="play"></i><span>Play demo</span></button>
-            <span id="hint" hidden aria-live="polite"></span>
+            <span id="hint" hidden role="status" aria-live="polite"></span>
             <div class="aspectWrap">
               <button id="aspect" class="glass" aria-expanded="false" aria-controls="formats" title="Video framing"><i data-icon="ratio"></i><span id="ratioLabel">16:10</span><i data-icon="down"></i></button>
               <div id="formats" hidden>
@@ -61,6 +66,7 @@
           <div class="load" id="load" hidden><div class="spin"></div><strong id="loadMessage">Opening camera…</strong><button id="cancel">Cancel</button></div>
           <div class="countdown" id="countdown" hidden></div>
           <div id="progress" hidden></div>
+          <div id="chargeBar" aria-hidden="true" hidden><b></b></div>
         </div>
         <div class="bar">
           <button id="start" class="btn primary"><i data-icon="video"></i><span>Start camera</span></button>
@@ -137,14 +143,25 @@
   </dialog>
   <dialog id="settings" aria-labelledby="settingsTitle">
     <div class="modalHead"><h2 id="settingsTitle">Studio settings</h2><button data-close aria-label="Close settings" class="iconOnly"><i data-icon="x"></i></button></div>
+    <fieldset class="profiles"><legend>Performance</legend>
+      <div class="pills">
+        <label><input type="radio" name="profile" value="auto" checked>Auto</label>
+        <label><input type="radio" name="profile" value="smooth">Smooth</label>
+        <label><input type="radio" name="profile" value="detail">Detail</label>
+      </div>
+      <p id="profileInfo" class="info"></p>
+    </fieldset>
+    <label class="option">Show performance stats<input type="checkbox" id="meter"></label>
     <label class="option">Front camera mirror<input type="checkbox" id="mirror" checked></label>
     <label class="option">Gesture hints<input type="checkbox" id="hints" checked></label>
+    <label class="option">Aim guide<input type="checkbox" id="guideAim" checked></label>
+    <label class="option">Launch<select id="release"><option value="auto">Flick or hold</option><option value="manual">Flick only</option></select></label>
     <label class="option">Reduced flashes<input type="checkbox" id="gentle"></label>
     <label class="option">Recording countdown<select id="delay"><option value="0">Off</option><option value="3" selected>3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>
-    <label class="option">Video quality<select id="quality"><option value="720">Standard · 720p</option><option value="1080">High · 1080p</option></select></label>
+    <label class="option">Video quality<select id="quality"><option value="540">Light · 540p</option><option value="720" selected>Standard · 720p</option><option value="1080">High · 1080p</option></select></label>
     <label class="option">Frame rate<select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
-    <p class="info">Quality sets the recording size. Detail and frame rate depend on your camera and device. Takes stop at two minutes. Download clips before leaving the page.</p>
-    <div class="actions"><button data-close class="btn primary">Done</button></div>
+    <p class="info">For a slower phone, try Smooth at 540p and 30 fps. The camera and encoder can limit your frame rate. Guides stay out of recordings.</p>
+    <div class="actions settingsActions"><button id="defaults" class="btn">Reset settings</button><button data-close class="btn primary">Done</button></div>
   </dialog>
   <dialog id="clips" aria-labelledby="clipsTitle">
     <div class="modalHead"><h2 id="clipsTitle">My clips</h2><button data-close aria-label="Close clips" class="iconOnly"><i data-icon="x"></i></button></div>
@@ -152,12 +169,18 @@
     <div id="saved" hidden>
       <video controls playsinline id="player"></video>
       <div id="takeInfo"></div>
+      <div class="review"><span>Playback</span>
+        <div id="speeds" aria-label="Playback speed" role="group">
+          <button data-rate="0.25" aria-pressed="false">¼×</button><button data-rate="0.5" aria-pressed="false">½×</button><button data-rate="1" aria-pressed="true">1×</button>
+        </div>
+        <button id="loop" aria-pressed="false">Loop</button>
+      </div>
       <div class="actions">
         <button class="btn iconOnly" id="remove" title="Delete clip" aria-label="Delete clip"><i data-icon="trash"></i></button>
         <button class="btn iconOnly" id="share" title="Share clip" aria-label="Share clip" hidden><i data-icon="share"></i></button>
         <a class="btn primary" id="save"><i data-icon="download"></i>Download</a>
       </div>
-      <p class="info">Keep the takes you like by downloading them before you close or reload this tab.</p>
+      <p class="info">Playback speed only affects this preview. Download your takes before closing or refreshing the tab.</p>
       <div id="takeList"></div>
     </div>
   </dialog>

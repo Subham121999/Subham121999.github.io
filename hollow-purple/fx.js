@@ -1,4 +1,4 @@
-import {clamp,between,mix,flightTime,flightPosition,chargeTime} from './gesture.mjs?v=2';
+import {clamp,between,mix,flightTime,flightPosition,chargeTime} from './gesture.mjs?v=3';
 
 const TAU=Math.PI*2;
 const colors={
@@ -31,32 +31,40 @@ function disc(ctx,x,y,r,color){
 function stroke(ctx,path,color,width){
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke(path);
 }
+// The shock wave has a static rim and spark field. Rotate one transparent
+// texture per ring instead of drawing hundreds of individual glows.
+let wave;
 function ring(ctx,x,y,r,strength,t){
-  if(strength<=0||r<=0)return;
-  ctx.save();ctx.globalAlpha*=strength;
-  const o=new Path2D();
-  o.arc(x,y,r,0,TAU);
-  stroke(ctx,o,'#b553ff38',10);stroke(ctx,o,'#dc6cff7a',4);stroke(ctx,o,'#ffddff',1.4);
-  ctx.globalCompositeOperation='lighter';
-  for(let j=0;j<96;j++){
-    const a=j*2.4+t*.6,rho=r*(.987+.026*rand(j+9));
-    const xx=x+Math.cos(a)*rho, yy=y+Math.sin(a)*rho;
-    glow(ctx,xx,yy,2+6*rand(3*j),'#e075ff',.7+.25*Math.sin(j*8+t*8));
+  if(strength<=.015||r<=0)return;
+  if(!wave){
+    wave=document.createElement('canvas');wave.width=wave.height=640;
+    const c=wave.getContext('2d'),o=new Path2D();
+    o.arc(320,320,300,0,TAU);
+    stroke(c,o,'#b553ff38',9);stroke(c,o,'#dc6cff7a',4);stroke(c,o,'#ffddff',1.6);
+    c.globalCompositeOperation='lighter';
+    for(let j=0;j<96;j++){
+      const a=j*2.4,rho=300*(.987+.026*rand(j+9));
+      glow(c,320+Math.cos(a)*rho,320+Math.sin(a)*rho,2+6*rand(3*j),'#e075ff',.7+.25*Math.sin(j*8));
+    }
   }
-  ctx.restore();
+  ctx.save();ctx.globalAlpha*=strength;ctx.translate(x,y);
+  const m=r*320/300;
+  if(m<245)ctx.rotate(t*.5);
+  ctx.drawImage(wave,-m,-m,2*m,2*m);ctx.restore();
 }
 function lightning(ctx,x,y,r,t,k,detail){
-  const count=detail?9:4;
+  const count=[3,6,9][detail];
+  const main=new Path2D(),branches=new Path2D();
   const phase=Math.floor(t*11);
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
   for(let j=0;j<count;j++){
     const a=j*TAU/count+.55*Math.sin(t*1.4+j*5)+.15*rand(j+phase);
     const dx=Math.cos(a),dy=Math.sin(a);
-    const bolt=new Path2D();
+    const bolt=detail&&j%3===0?main:branches;
     const length=r*(1+rand(51+j)*2.8);
     bolt.moveTo(x+dx*r*.75,y+dy*r*.75);
-    for(let i=1;i<=17;i++){
-      const q=i/17;
+    for(let i=1;i<=(detail===0?10:17);i++){
+      const q=i/(detail===0?10:17);
       const u=length*q+r*.75;
       const v=r*(.30*Math.sin(q*6+j+t*4)+.37*(rand(i+j*62+phase*12)-.5)+q*.34*Math.sin(q*10+t*5+j));
       bolt.lineTo(x+dx*u+dy*v,y+dy*u-dx*v);
@@ -66,26 +74,32 @@ function lightning(ctx,x,y,r,t,k,detail){
         bolt.moveTo(x+dx*u+dy*v,y+dy*u-dx*v);
       }
     }
-    if(j%3===0&&detail){
-      stroke(ctx,bolt,colors[k][1]+'31',r*.24);
-      stroke(ctx,bolt,colors[k][0]+'54',r*.115);
-      stroke(ctx,bolt,'#ffecffed',r*.048);
-    }
-    stroke(ctx,bolt,colors[k][1]+'3f',r*.1);
-    stroke(ctx,bolt,colors[k][0]+'88',r*.046);
-    stroke(ctx,bolt,colors[k][2]+'ce',Math.max(.65,r*.017));
   }
+  if(detail){
+    stroke(ctx,main,colors[k][1]+'31',r*.24);
+    stroke(ctx,main,colors[k][0]+'54',r*.115);
+    stroke(ctx,main,'#ffecffed',r*.048);
+    branches.addPath(main);
+  }
+  if(detail===2)stroke(ctx,branches,colors[k][1]+'3f',r*.1);
+  stroke(ctx,branches,colors[k][0]+'88',r*.046);
+  stroke(ctx,branches,colors[k][2]+'ce',Math.max(.65,r*.017));
   ctx.restore();
 }
 // A lit sphere with band-limited detail. Bake the turbulent surface once per colour.
-const skins=new Map();
-function skin(kind){
+const skins=new Map(),preparing=new Map();
+function skin(kind,rows=192){
   if(skins.has(kind))return skins.get(kind);
-  const width=192,map=document.createElement('canvas');
-  map.width=map.height=width;
-  const buffer=map.getContext('2d'),img=buffer.createImageData(width,width);
+  const width=192;
+  if(!preparing.has(kind)){
+    const map=document.createElement('canvas');map.width=map.height=width;
+    const buffer=map.getContext('2d');
+    preparing.set(kind,{map,buffer,img:buffer.createImageData(width,width),row:0});
+  }
+  const partial=preparing.get(kind),{map,buffer,img}=partial;
+  const end=Math.min(width,partial.row+rows);
   const rgb={blue:[20,74,255],red:[255,14,50],purple:[155,23,251]}[kind];
-  for(let j=0;j<width;j++)for(let i=0;i<width;i++){
+  for(let j=partial.row;j<end;j++)for(let i=0;i<width;i++){
     const x=2*i/width-1,y=2*j/width-1,d=Math.hypot(x,y);
     if(d>=1)continue;
     const z=Math.sqrt(1-d*d),a=Math.atan2(y,x)+2.6*d;
@@ -100,48 +114,64 @@ function skin(kind){
     for(let k=0;k<3;k++)img.data[idx+k]=rgb[k]*(.57+.2*z+.15*w)+shine*(k===1?161:230);
     img.data[idx+3]=255*clamp((1-d)*34);
   }
+  partial.row=end;
+  if(end<width)return null;
+  preparing.delete(kind);
   buffer.putImageData(img,0,0);skins.set(kind,map);return map;
 }
 export function warmEffects(){
-  for(const kind of Object.keys(colors))skin(kind);
+  const pending=Object.keys(colors).filter(k=>!skins.has(k));
+  const prepare=deadline=>{
+    const start=performance.now();
+    do{
+      if(pending.length&&skin(pending[0],24))pending.shift();
+    }while(pending.length&&performance.now()-start<3&&(!deadline||deadline.timeRemaining()>2));
+    if(!pending.length)return;
+    if(window.requestIdleCallback)requestIdleCallback(prepare,{timeout:120});
+    else setTimeout(prepare,16);
+  };
+  prepare();
 }
 // Counter-rotating ribbons share the same nucleus as the plasma. Their
 // tails taper in perspective as the red and blue collapse into the core.
-function vortex(ctx,r,t,kind,merge,big){
+function vortex(ctx,r,t,kind,merge,big,detail){
   ctx.save();ctx.globalCompositeOperation='lighter';
   const dual=merge<1;
-  for(let j=0;j<(dual?12:7);j++){
+  const count=(dual?[5,8,12]:[3,5,7])[detail],segments=[12,18,25][detail];
+  for(let j=0;j<count;j++){
     const side=j%2;
     const tint=dual?(side?'red':'blue'):kind;
     const theta=(side*Math.PI)+(kind==='red'?-1:1)*t*2.15+.17*Math.sin(j*2.1+t);
     const span=.84+1.48*rand(5+j),height=.42+.54*rand(j+21);
     const length=(dual?1.6-.93*merge:.36)+(big?.53:.32)*rand(j+55);
     const path=new Path2D();
-    for(let i=0;i<=25;i++){
-      const u=i/25,ang=theta+span*u+.08*Math.sin(j*4+u*4+t*4);
+    for(let i=0;i<=segments;i++){
+      const u=i/segments,ang=theta+span*u+.08*Math.sin(j*4+u*4+t*4);
       const radius=r*(.87+u*length+.06*Math.cos(ang*10+j+t*4));
       const x=Math.cos(ang)*radius,y=Math.sin(ang)*height*radius;
       if(!i)path.moveTo(x,y);else path.lineTo(x,y);
     }
-    stroke(ctx,path,colors[tint][1]+'42',r*(.19+rand(j)*.16));
+    if(detail)stroke(ctx,path,colors[tint][1]+'42',r*(.19+rand(j)*.16));
     stroke(ctx,path,colors[tint][0]+'66',r*.06);
     stroke(ctx,path,colors[tint][2]+'9a',Math.max(.6,r*.012));
   }
   ctx.restore();
 }
-function plasma(ctx,p,r,kind,t,big=false,soft=false,merge=1){
+function plasma(ctx,p,r,kind,t,detail,big=false,soft=false,merge=1){
   const {x,y}=p;
   const [bright,dark,light]=colors[kind];
   r*=1+.026*Math.sin(t*6.2);
   ctx.save();
-  ctx.save();ctx.globalCompositeOperation='screen';
-  glow(ctx,x,y,r*(big?6.2:4.3),dark,big?.53:.49);
-  ctx.restore();
+  if(detail===2){
+    ctx.save();ctx.globalCompositeOperation='screen';
+    glow(ctx,x,y,r*(big?6.2:4.3),dark,big?.53:.49);
+    ctx.restore();
+  }else if(detail===1)glow(ctx,x,y,r*(big?4.6:3.9),dark,.46);
   glow(ctx,x,y,r*(big?3.3:2.9),dark,.56);
   glow(ctx,x,y,r*2.2,bright,.86);
-  if(big)lightning(ctx,x,y,r,t,kind,!soft);
+  if(big)lightning(ctx,x,y,r,t,kind,soft?0:detail);
   ctx.translate(x,y);
-  vortex(ctx,r,t,kind,merge,big);
+  vortex(ctx,r,t,kind,merge,big,detail);
   ctx.save();ctx.rotate((kind==='red'?-1:1)*t*1.37);
   ctx.drawImage(skin(kind),-r,-r,r*2,r*2);
   ctx.restore();
@@ -154,10 +184,11 @@ function plasma(ctx,p,r,kind,t,big=false,soft=false,merge=1){
     disc(ctx,0,0,r,split);ctx.restore();
   }
   ctx.globalCompositeOperation='lighter';
-  for(let j=0;j<(big?6:3);j++){
+  const arcs=(big?[2,4,6]:[1,2,3])[detail],points=[26,36,46][detail];
+  for(let j=0;j<arcs;j++){
     const arc=new Path2D(),spin=t*(1.2+j*.27)*(j%2?1:-1)+j*4;
-    for(let i=0;i<=46;i++){
-      const a=i*TAU/46+spin;
+    for(let i=0;i<=points;i++){
+      const a=i*TAU/points+spin;
       const rad=r*((j<3?.95:.59)+.06*Math.sin(5*a+spin)+.045*Math.cos(9*a+spin)+(j>=3?.23*Math.sin(3*a+t+j):0));
       const xx=rad*Math.cos(a),yy=rad*Math.sin(a);
       if(!i)arc.moveTo(xx,yy);else arc.lineTo(xx,yy);
@@ -170,7 +201,7 @@ function plasma(ctx,p,r,kind,t,big=false,soft=false,merge=1){
   glow(ctx,0,0,r*(big?4.4:2.1),bright,.85);ctx.restore();
   // Foreshortened arcs wind inward around the one core. No historical orb positions.
   if(big||merge<1){
-    for(let j=0;j<3;j++){
+    for(let j=0;j<detail+1;j++){
       ctx.save();ctx.rotate(-.45+j*1.07+.19*Math.sin(t*1.7+j));
       const start=t*(j%2?3:-2.4)+j*2.1;
       const arc=new Path2D();
@@ -182,16 +213,18 @@ function plasma(ctx,p,r,kind,t,big=false,soft=false,merge=1){
   }
   ctx.restore();
   ctx.save();ctx.lineCap='round';
-  for(let j=0;j<(big?36:10);j++){
+  ctx.strokeStyle=light+'d8';ctx.lineWidth=Math.max(.6,r*.02);
+  ctx.beginPath();
+  const dust=(big?[11,21,36]:[4,7,10])[detail];
+  for(let j=0;j<dust;j++){
     const k=fract(t*.49+rand(j*53)),a=j*2.4+t*(.3+rand(j));
     const d=r*(.89+(1-k)*(big?3.3:1.45)),x1=x+Math.cos(a)*d,y1=y+Math.sin(a)*d;
     const l=r*(.05+.19*rand(j+5))*Math.sin(k*Math.PI);
-    ctx.strokeStyle=light+'d8';ctx.lineWidth=Math.max(.6,r*.02);
-    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x1+Math.cos(a+.84)*l,y1+Math.sin(a+.84)*l);ctx.stroke();
+    ctx.moveTo(x1,y1);ctx.lineTo(x1+Math.cos(a+.84)*l,y1+Math.sin(a+.84)*l);
   }
-  ctx.restore();
+  ctx.stroke();ctx.restore();
 }
-function wake(ctx,p,aim,r,len,t){
+function wake(ctx,p,aim,r,len,t,detail){
   if(len<1)return;
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(aim.y,aim.x));
   const span=Math.min(len,r*19),g=ctx.createLinearGradient(-span,0,0,0);
@@ -209,18 +242,21 @@ function wake(ctx,p,aim,r,len,t){
     }
     stroke(ctx,bolt,'#870aff60',r*.18);stroke(ctx,bolt,'#ffbbffb5',r*.044);
   }
-  for(let i=0;i<14;i++){
-    const s=Math.sin(i*3.7+t*8),path=new Path2D();
+  const path=new Path2D();
+  for(let i=0;i<4+detail*5;i++){
+    const s=Math.sin(i*3.7+t*8);
     path.moveTo(-span*(.55+.45*rand(i)),r*s*.18);
     path.quadraticCurveTo(-span*.28,r*s*1.25,0,r*s*.47);
-    stroke(ctx,path,g,Math.max(.6,r*.018));
   }
+  stroke(ctx,path,g,Math.max(.6,r*.018));
   ctx.restore();
 }
-function beams(ctx,p,r,t){
+function beams(ctx,p,r,t,detail){
+  if(!detail)return;
   ctx.save();ctx.translate(p.x,p.y);ctx.globalCompositeOperation='lighter';
-  for(let i=0;i<9;i++){
-    ctx.save();ctx.rotate(i*TAU/9+.23*Math.sin(i*3)+t*.38);
+  const rays=detail===1?5:9;
+  for(let i=0;i<rays;i++){
+    ctx.save();ctx.rotate(i*TAU/rays+.23*Math.sin(i*3)+t*.38);
     ctx.scale(1,.034+.08*rand(i+4));
     glow(ctx,r*1.8,0,r*(3+3*rand(i+25)),'#cb62ff',.15+.05*Math.sin(i+t*3));
     ctx.restore();
@@ -238,33 +274,33 @@ export class Effects{
     const sm=Math.min(w,h);
     const radius=clamp(scale*.185,sm*.019,sm*.064)*settings.size;
     ctx.globalAlpha=opacity*Math.pow(settings.strength,.7);
-    const gentle=settings.gentle;
+    const gentle=settings.gentle,detail=settings.detail??2;
     if(kind==='dual'||kind==='blue'){
       const r=kind==='dual'?Math.min(radius,.38*Math.hypot(state.a.x-state.b.x,state.a.y-state.b.y)):radius;
-      plasma(ctx,state.a,r,'blue',t);
-      if(kind==='dual')plasma(ctx,state.b,r,'red',t);
+      plasma(ctx,state.a,r,'blue',t,detail);
+      if(kind==='dual')plasma(ctx,state.b,r,'red',t,detail);
     }else if(kind==='fusion'){
       const k=clamp(age/chargeTime),r=radius*(.9+.72*ease(k));
-      plasma(ctx,center,r,'purple',t,k>.55,gentle,ease(k));
+      plasma(ctx,center,r,'purple',t,detail,k>.55,gentle,ease(k));
     }else if(kind==='purple'){
       const r=radius*(1.62+.57*ease(clamp(age/390)));
       ctx.save();
       ctx.fillStyle=gentle?'#7914eb0b':'#661ade1a';ctx.fillRect(0,0,w,h);
-      if(!gentle)beams(ctx,center,r,t);
+      if(!gentle)beams(ctx,center,r,t,detail);
       ctx.restore();
-      for(const s of [0,560,1120]){
+      for(const s of (detail?[0,560,1120]:[0,930])){
         const q=(age-s)/930;
         if(q>0 && q<1)ring(ctx,center.x,center.y,r*(1.12+q*5.6),Math.pow(1-q,.86)*(gentle?.35:.85),t);
       }
-      plasma(ctx,center,r,'purple',t,true,gentle);
+      plasma(ctx,center,r,'purple',t,detail,true,gentle);
     }else if(kind==='shot'){
       const k=clamp(age/flightTime),p=flightPosition(state,w,h,age);
       const r=radius*(2.19-1.54*k);
       const distance=Math.hypot(center.x-p.x,center.y-p.y);
-      wake(ctx,p,state.aim,r,distance,t);
-      if(!gentle)beams(ctx,p,r,t);
+      wake(ctx,p,state.aim,r,distance,t,detail);
+      if(!gentle)beams(ctx,p,r,t,detail);
       ring(ctx,center.x,center.y,radius*(1.96+10*k),.68*(1-k),t);
-      plasma(ctx,p,r,'purple',t,true,gentle);
+      plasma(ctx,p,r,'purple',t,detail,true,gentle);
     }
     ctx.restore();
   }
@@ -346,7 +382,7 @@ export function demoScene(ctx,fx,ms,now,settings){
     }
   }
   ctx.drawImage(fx.back,0,0);
-  for(let i=0;i<88;i++){
+  for(let i=0;i<[24,52,88][settings.detail??2];i++){
     const px=rand(i+2)*w,py=h*fract(rand(i*17)-now/39000);
     glow(ctx,px,py,u*(.35+rand(17+i)),i%5?'#b99cff':'#ffc3e7',.36+.28*Math.sin(now/760+i*25));
   }

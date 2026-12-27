@@ -4,7 +4,7 @@ self.onmessage=async({data})=>{
   const {bitmap,stamp}=data;
   try{
     if(!tracker){
-      const {createVision}=await import('./tracker.js?v=2');
+      const {createVision}=await import('./tracker.js?v=3');
       tracker=await createVision();
     }
     const landmarks=bitmap?tracker.detectForVideo(bitmap,stamp).landmarks:[];

@@ -13,28 +13,44 @@ export class Soundboard{
       const Audio=window.AudioContext||window.webkitAudioContext;
       if(!Audio)return false;
       try{
-        const ctx=this.ctx=new Audio({latencyHint:'interactive'});
+        const ctx=this.ctx=new Audio({latencyHint:'balanced'});
         this.bus=ctx.createGain();this.bus.gain.value=this.enabled?this.level:0;
-        this.bus.connect(ctx.destination);
         this.mix=ctx.createMediaStreamDestination();
         const limiter=ctx.createDynamicsCompressor();
         limiter.threshold.value=-5;limiter.knee.value=3;limiter.ratio.value=10;
         limiter.attack.value=.003;limiter.release.value=.12;
-        this.bus.connect(limiter);limiter.connect(this.mix);this.limiter=limiter;
-        this.ready=Promise.allSettled(['blue','red','fuse','cast',...voices].map(async name=>{
-          const res=await fetch(asset(name));
-          if(!res.ok)throw new Error('Audio download failed');
-          this.buffers[name]=await ctx.decodeAudioData(await res.arrayBuffer());
-        })).then(items=>{this.loaded=true;return items.every(i=>i.status==='fulfilled')});
+        // Limit the effects once. Only build a separate recording mixer
+        // if the user actually enables the microphone.
+        this.bus.connect(limiter);
+        limiter.connect(ctx.destination);limiter.connect(this.mix);this.limiter=limiter;
+        this.loadSounds();
       }catch{this.unavailable=true;return false}
     }
     if(this.unavailable)return false;
     if(this.ctx.state!=='running')this.ctx.resume().catch(()=>{});
     return true;
   }
+  loadSounds(){
+    if(!this.ctx||this.unavailable||this.loading)return;
+    const names=['blue','red','fuse','cast',...voices].filter(k=>!this.buffers[k]);
+    if(!names.length)return;
+    this.loading=true;
+    this.ready=Promise.allSettled(names.map(async name=>{
+      const timeout=new AbortController();
+      const timer=setTimeout(()=>timeout.abort(),12000);
+      try{
+        const res=await fetch(asset(name),{signal:timeout.signal});
+        if(!res.ok)throw Error('Audio download failed');
+        this.buffers[name]=await this.ctx.decodeAudioData(await res.arrayBuffer());
+      }finally{clearTimeout(timer)}
+    })).then(items=>{this.loaded=true;this.loading=false;return items.every(i=>i.status==='fulfilled')});
+  }
   setVolume(value,enabled){
     this.level=value;this.enabled=enabled;
-    if(this.bus)this.bus.gain.setTargetAtTime(enabled?value:0,this.ctx.currentTime,.014);
+    if(this.bus){
+      this.bus.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.bus.gain.setTargetAtTime(enabled?value:0,this.ctx.currentTime,.014);
+    }
     if(!enabled)this.cut();
   }
   stream(mic){
@@ -42,11 +58,31 @@ export class Soundboard{
     if(!this.mix||this.unavailable||!this.enabled||!this.level)return mic;
     if(mic?.getAudioTracks().some(track=>track.readyState==='live')){
       this.micNode=this.ctx.createMediaStreamSource(mic);
-      this.micNode.connect(this.limiter);
+      this.micMix=this.ctx.createDynamicsCompressor();
+      this.micMix.threshold.value=-5;this.micMix.knee.value=3;this.micMix.ratio.value=10;
+      this.micMix.attack.value=.003;this.micMix.release.value=.12;
+      this.limiter.disconnect(this.mix);
+      this.bus.connect(this.micMix);this.micNode.connect(this.micMix);this.micMix.connect(this.mix);
+    }
+    // Some engines suspend the destination between cues after a second of
+    // silence. Keep samples flowing through silent sections of the take.
+    if(this.ctx.createConstantSource){
+      const silence=this.silence=this.ctx.createConstantSource();
+      silence.offset.value=0;silence.connect(this.mix);silence.start();
     }
     return this.mix.stream;
   }
-  detach(){this.micNode?.disconnect();this.micNode=null}
+  detach(){
+    if(this.silence){
+      this.silence.stop();this.silence.disconnect();this.silence=null;
+    }
+    if(!this.micNode)return;
+    this.micNode.disconnect();this.micNode=null;
+    if(this.micMix){
+      this.bus.disconnect(this.micMix);this.micMix.disconnect();this.micMix=null;
+      this.limiter.connect(this.mix);
+    }
+  }
   cut(name){
     for(const item of this.playing){
       if(name && name!==item.name)continue;
@@ -69,7 +105,7 @@ export class Soundboard{
     const ctx=this.ctx;
     const voice=name==='voice'?this.voice:null;
     const buf=voice?.buffer||this.buffers[name];
-    if(!ctx||!buf||!this.enabled||this.unavailable)return false;
+    if(!ctx||!buf||!this.enabled||!this.level||this.unavailable)return false;
     const source=ctx.createBufferSource(),gain=ctx.createGain();
     source.buffer=buf;source.connect(gain);
     if(ctx.createStereoPanner && pan){
@@ -87,11 +123,17 @@ export class Soundboard{
     return true;
   }
   fuse(){
+    this.cut('blue');this.cut('red');
     const voiced=this.play('voice',1,.065);
     this.play('fuse',voiced?.41:.81);
   }
   cue(kind,now,pan=0){
-    if(!this.enabled||!this.ctx||this.previewing||!this.loaded)return;
+    if(!this.enabled||!this.level||!this.ctx||this.previewing)return;
+    if(!this.loaded){
+      const key={blue:'blue',dual:'red',fusion:'fuse',purple:'fuse',shot:'cast'}[kind];
+      if(key&&!this.buffers[key])return;
+      if(key==='fuse'&&this.language!=='off'&&!this.voice)return;
+    }
     const before=this.lastKind;
     if(kind===before)return;
     this.lastKind=kind;

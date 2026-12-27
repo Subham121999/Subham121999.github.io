@@ -4,10 +4,13 @@ async function softwareTracker(){
   let runner,worker;
   if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
     try{
-      worker=new Worker(new URL('./software.js',import.meta.url),{type:'module'});
+      worker=new Worker(new URL('./software.js?v=3',import.meta.url),{type:'module'});
       runner=frame=>new Promise((resolve,reject)=>{
-        worker.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data);
-        worker.onerror=reject;
+        const timer=setTimeout(()=>reject(new Error('Software tracker timeout')),frame?3200:35000);
+        worker.onmessage=({data})=>{
+          clearTimeout(timer);data.error?reject(new Error(data.error)):resolve(data);
+        };
+        worker.onerror=e=>{clearTimeout(timer);e.preventDefault();reject(new Error(e.message))};
         worker.postMessage(frame,frame?[frame.data.buffer]:[]);
       });
       await runner(null);
@@ -16,17 +19,20 @@ async function softwareTracker(){
     }
   }
   if(!runner){
-    const {initSoftware}=await import('./software.js');
+    const {initSoftware}=await import('./software.js?v=3');
     runner=await initSoftware();
   }
   const input=document.createElement('canvas');
   const c=input.getContext('2d',{willReadFrequently:true});
   return {
-    software:true,
+    software:true,threaded:!!worker,
     detectForVideo(frame){
       const factor=384/Math.max(frame.width,frame.height);
       const w=Math.round(frame.width*factor),h=Math.round(frame.height*factor);
       if(input.width!==w||input.height!==h){input.width=w;input.height=h}
+      if(frame.width===w&&frame.height===h){
+        return runner(frame.getContext('2d').getImageData(0,0,w,h));
+      }
       c.drawImage(frame,0,0,w,h);
       return runner(c.getImageData(0,0,w,h));
     },
@@ -35,12 +41,16 @@ async function softwareTracker(){
 }
 const local=new URL('./runtime/',import.meta.url).href;
 async function create(path,model){
-  const {HandLandmarker,FilesetResolver}=await import(path+'vision_bundle.mjs');
+  const [module,modelAssetBuffer]=await Promise.all([
+    import(path+'vision_bundle.mjs'),
+    fetch(model).then(async res=>{
+      if(!res.ok)throw new Error('Model download failed');
+      return new Uint8Array(await res.arrayBuffer());
+    })
+  ]);
+  const {HandLandmarker,FilesetResolver}=module;
   const files=await FilesetResolver.forVisionTasks(path+'wasm');
   const params={runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.42,minHandPresenceConfidence:.42,minTrackingConfidence:.45};
-  const data=await fetch(model);
-  if(!data.ok)throw new Error('Model download failed');
-  const modelAssetBuffer=new Uint8Array(await data.arrayBuffer());
   for (const delegate of ['GPU','CPU']){
     let detector;
     try{
@@ -64,8 +74,8 @@ async function onDevice(){
 // Only one frame is ever in flight. If the worker loses its graphics context,
 // retry the current frame on the regular detector instead of breaking a take.
 async function backgroundTracker(){
-  const worker=new Worker(new URL('./vision-worker.js',import.meta.url));
-  let fallback=null;
+  const worker=new Worker(new URL('./vision-worker.js?v=3',import.meta.url));
+  let fallback=null,closed=false;
   const submit=(bitmap,stamp)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('Hand detector timeout')),bitmap?2800:30000);
     worker.onmessage=({data})=>{
@@ -79,18 +89,25 @@ async function backgroundTracker(){
   try{await submit(null,0)}
   catch(e){worker.terminate();throw e}
   return {
+    get threaded(){return !fallback||!!fallback.threaded},
     get software(){return !!fallback?.software},
     async detectForVideo(frame,stamp){
       if(!fallback){
-        try{return await submit(await createImageBitmap(frame),stamp)}
-        catch{
+        try{
+          const bitmap=typeof frame.transferToImageBitmap==='function'
+            ?frame.transferToImageBitmap():await createImageBitmap(frame);
+          if(closed){bitmap.close();throw Error('Tracker closed')}
+          return await submit(bitmap,stamp);
+        }catch(error){
+          if(closed)throw error;
           worker.terminate();
           fallback=await onDevice();
+          if(closed){fallback.close();throw Error('Tracker closed')}
         }
       }
       return fallback.detectForVideo(frame,stamp);
     },
-    close(){worker.terminate();fallback?.close()}
+    close(){closed=true;worker.terminate();fallback?.close()}
   };
 }
 

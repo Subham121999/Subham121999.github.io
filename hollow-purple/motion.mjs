@@ -41,19 +41,24 @@ export class TipMotion{
     this.ctx=this.surface.getContext('2d',{alpha:false,willReadFrequently:true});
     this.clear();
   }
-  clear(){this.latest=null;this.tracks=null;this.time=-1}
-  sample(video,crop,width,height){
-    if(this.latest&&video.currentTime===this.time)return this.latest;
-    this.time=video.currentTime;
+  clear(){this.latest=null;this.tracks=null;this.time=-1;this.pool=[];this.pending=null}
+  sample(video,crop,width,height,serial=video.currentTime){
+    if(this.latest&&serial===this.time)return this.latest;
+    this.time=serial;
     const factor=224/Math.max(width,height);
     const w=Math.round(width*factor),h=Math.round(height*factor);
     if(this.surface.width!==w||this.surface.height!==h){
       this.surface.width=w;this.surface.height=h;
     }
     this.ctx.drawImage(video,...crop,0,0,w,h);
-    const raw=this.ctx.getImageData(0,0,w,h).data,pixels=new Uint8Array(w*h);
+    // Never overwrite a patch referenced by an in-flight landmark result.
+    let slot=this.pool.find(item=>item!==this.tracks?.ref&&item!==this.pending&&item!==this.latest);
+    if(!slot){slot={};this.pool.push(slot)}
+    if(slot.w!==w||slot.h!==h)Object.assign(slot,{w,h,pixels:new Uint8Array(w*h)});
+    slot.serial=serial;
+    const raw=this.ctx.getImageData(0,0,w,h).data,pixels=slot.pixels;
     for(let i=0,k=0;i<pixels.length;i++,k+=4)pixels[i]=(raw[k]+raw[k+1]*2+raw[k+2])>>2;
-    this.latest={w,h,pixels};
+    this.latest=slot;
     return this.latest;
   }
   anchor(ref,points,mirror,pose,stamp){
@@ -67,15 +72,17 @@ export class TipMotion{
   follow(now,width,height,pose){
     const t=this.tracks;
     if(!t||!pose||now-t.stamp>380||!this.latest)return null;
-    if(t.last===this.latest)return t.offsets;
-    const range=t.last?8:14;
-    t.last=this.latest;
+    if(t.serial===this.latest.serial)return t.offsets;
+    const range=t.serial===undefined?14:8;
+    t.serial=this.latest.serial;t.offsets=null;
     const track=p=>{
       const d=shiftPatch(t.ref,this.latest,p.x,p.y,p.dx,p.dy,range);
-      if(d){p.dx=d.x;p.dy=d.y}
+      if(!d)return null;
+      p.dx=d.x;p.dy=d.y;
       return {x:p.dx*width/t.ref.w*(t.mirror?-1:1),y:p.dy*height/t.ref.h};
     };
     const a=track(t.a),b=pose.gesture==='blue'?a:track(t.b);
+    if(!a||!b)return null;
     const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
     if(Math.hypot(a.x-b.x,a.y-b.y)>.5*pose.scale&&pose.gesture==='joined')return null;
     return t.offsets={a,b,center};

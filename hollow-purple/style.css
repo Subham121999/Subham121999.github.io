@@ -188,3 +188,56 @@ select{border:1px solid #343440;padding:10px 30px 10px 12px;appearance:none;bord
 #soundPanel .voiceOption{border-top:0;min-height:42px}
 #voiceName{min-height:1.5em}
 #soundPanel .actions .btn{flex:1}
+/* Avoid recalculating a live blur on every camera frame. */
+:is(.demoing,.live) :is(.glass,.status,.timer,#hint){
+  background:#100f20c9;backdrop-filter:none;-webkit-backdrop-filter:none
+}
+#progress{width:100%;transform-origin:left;will-change:transform}
+#aim{pointer-events:none;opacity:.82;filter:drop-shadow(0 1px 2px #240939)}
+#stats{position:absolute;top:clamp(54px,calc(1.45vw + 46px),68px);left:clamp(16px,1.6vw,24px);pointer-events:none;background:#100f20d4;border:1px solid #ffffff20;border-radius:9px;padding:6px 9px;color:#ece7ff;font:500 .75rem/1.4 Inter,sans-serif;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+#chargeBar{position:absolute;bottom:0;left:0;right:0;background:#170d2d90;overflow:hidden}
+#chargeBar b{display:block;height:4px;transform-origin:0 50%;background:linear-gradient(90deg,#608bff,#cc86ff,#ffeeff)}
+#settings{overscroll-behavior:contain;scroll-padding:52px 0 76px}
+#settings .modalHead{position:sticky;top:-27px;z-index:1;background:#15151d;padding:16px 0;margin:-16px 0 6px}
+#settings .option{min-height:51px}
+.profiles{padding:0 0 16px;border:none;margin:0;min-width:0}
+.profiles legend{padding:0 0 10px;font-weight:550;letter-spacing:-.02em}
+.pills,#speeds{display:flex;border-radius:12px;background:#0d0d14;padding:4px;gap:3px;border:1px solid #292934}
+.pills label,#speeds button,#loop{border-radius:8px;height:36px;font-size:.875rem;font-weight:600;color:#bfbdcc}
+.pills label{display:flex;position:relative;justify-content:center;align-items:center;flex:1;cursor:pointer}
+.pills input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;margin:0}
+.pills label:has(:checked),#speeds [aria-pressed=true],#loop[aria-pressed=true]{color:#d8beff;background:#362750;box-shadow:inset 0 0 0 1px #59407e}
+.pills label:has(:focus-visible){outline:2px solid #aa8bd3}
+#profileInfo{margin-top:9px;min-height:3em;font-size:.86rem}
+.settingsActions{background:#15151d;padding:12px 0 18px;margin:12px 0 -18px;position:sticky;bottom:-27px;box-shadow:0 -10px 12px #15151ded}
+.review{display:flex;align-items:center;gap:8px;margin-top:14px;color:#c2c1cc;font-size:.875rem}
+#speeds{margin-left:auto;padding:2px}
+#speeds button{min-width:42px;padding:0 9px}
+#loop{padding:0 12px;box-shadow:inset 0 0 0 1px #393946}
+#takeInfo{line-height:1.6;font-variant-numeric:tabular-nums}
+#player{max-height:36dvh}
+#settings .actions .btn{font-size:.9375rem}
+#settings .option select{max-width:60%}
+@media(max-width:700px){
+  #stats{top:56px;left:12px;font-size:.68rem}
+  #settings .modalHead{top:-21px}.settingsActions{bottom:-21px}
+  .camera.full .top{top:max(12px,env(safe-area-inset-top))}
+  .camera.full #stats{top:calc(max(12px,env(safe-area-inset-top)) + 43px)}
+  .bar .btn,.glass,.iconOnly,.option input,.pills label,.actions .btn{touch-action:manipulation}
+  .camera.demoing #hint{max-width:100%;white-space:normal;text-align:center;width:max-content;font-size:.8125rem}
+  .live #hint{overflow-wrap:anywhere}
+}
+@media(max-width:360px){.review>span{display:none}#speeds{margin:0 auto 0 0}.option select{padding-right:24px}#settings .option{font-size:.86rem}.actions .btn{padding:0 12px}#settings .actions .btn{font-size:.875rem}}
+@media(max-height:530px) and (orientation:landscape){
+  .camera.full{flex-direction:row;align-items:stretch}
+  .camera.full .bar{display:flex;flex-direction:column;justify-content:center;width:162px;padding:6px 8px}
+  .camera.full .utils{justify-content:center}
+  .camera.full .bar .btn{font-size:.88rem;padding:0 8px;height:46px}
+  .camera.full .stage{height:100%;max-height:none}
+}
+@media(orientation:portrait) and (min-width:701px) and (max-width:1100px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .camera.tall:not(.full) .stage{aspect-ratio:9/16;max-height:calc(100svh - 276px);min-height:440px;flex:none}
+  aside{display:grid;grid-template-columns:1.16fr 1fr}
+  .levels{justify-content:flex-start;gap:28px}
+}
